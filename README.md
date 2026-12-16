@@ -17,6 +17,7 @@ La plataforma cuenta actualmente con 4 modulos principales: panorama del sistema
 ## Fuente de Datos
 
 - **Origen**: Superintendencia de Economia Popular y Solidaria (SEPS) - Catalogo Unico de Cuentas. Balance desde la *Base de Datos* mensual anual (todos los meses del año); PyG/CAMEL desde los boletines XLSM, con PyG completado desde la Base de Datos cuando un boletín llega desactualizado
+- **Última actualización**: corte **2026-11-30**, procesado el 2026-12-15 — evidencia en [`docs/cierre/ACTUALIZACION_2026-11.md`](docs/cierre/ACTUALIZACION_2026-11.md)
 - **Periodo cubierto**: enero 2018-noviembre 2026 (107 meses para balance; 83 meses para PyG/CAMEL, desde enero 2020)
 - **Instituciones**: 242 cooperativas unicas (Segmentos 1, 2, 3 y Mutualistas)
 - **Registros**: 25.4 millones (balance) + 2.55 millones (PyG) + 646K (indicadores CAMEL)

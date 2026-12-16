@@ -203,7 +203,9 @@ jobs:
           {
             echo "## Resumen del pipeline — $(date -u +%Y-%m-%dT%H:%M:%SZ)"
             echo ""
-            if [ "${{ steps.descarga.outputs.datos_nuevos }}" != "true" ]; then
+            if [ "${{ steps.descarga.outcome }}" == "failure" ]; then
+              echo "- **ERROR DE DESCARGA**: no se pudo descargar o validar la fuente SEPS (p. ej. *timeout* de conexión con el portal). No se procesó ni publicó nada: los datos siguen en el corte anterior. Ver el paso 'Descargar datos de la SEPS'."
+            elif [ "${{ steps.descarga.outputs.datos_nuevos }}" != "true" ]; then
               echo "- **NO HAY DATOS NUEVOS**: la SEPS todavía no publicó un mes nuevo. Pipeline terminado sin cambios."
             else
               if [ "${{ job.status }}" == "failure" ]; then

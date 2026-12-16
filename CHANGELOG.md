@@ -6,6 +6,25 @@ ni se alteran resultados numéricos.
 
 ---
 
+## [Datos 2026-11] — 2026-12-15 — Corte a noviembre 2026 y fuente robusta del balance
+Expediente completo: `docs/cierre/ACTUALIZACION_2026-11.md` · tag `datos-2026-11`.
+
+### Datos
+- Corte 2026-09-30 → **2026-11-30**: balance, PyG, CAMEL, agregados, Solvencia FS01, entidades y panel de vulnerabilidad.
+- Octubre y noviembre con los cuatro segmentos (S3: 92 y 91 cooperativas). Histórico preservado (verificado por mes-segmento).
+
+### Corregido
+- El balance se toma de la *Base de Datos* mensual de la SEPS (todos los meses del año). Antes se tomaba el boletín, que se reemplaza cada mes, y octubre se perdió.
+- `procesar_pyg`: reemplaza por (mes, segmento), no por mes completo. Un boletín desactualizado borraba el S3 de jul–sep. Los pares que faltan se completan desde la Base de Datos (coinciden al centavo).
+- Entidades trimestral: detección del separador (`;` desde oct-2026).
+- Memoria: el balance concatena como `category` y la asignación de segmento opera por categorías (8 GB ya no bastaban; resultado idéntico).
+- Workflow: el resumen distingue un fallo de descarga o conexión de "no hay datos nuevos".
+
+### Pruebas
+- `tests/test_descarga_base_datos.py` (4 pruebas). El corte del panel se compara contra `metadata.json`, no contra una fecha fija. Total: 171 OK.
+
+---
+
 ## [Sin publicar] — Segmento histórico desde la fuente
 - `Entidades trimestral` (portal SEPS) como fuente oficial del segmento por corte; arrastre point-in-time (nunca futuro) con `es_arrastrado` y `fecha_corte_origen`.
 - `scripts/backfill_segmento_desde_fuente.py`, `--acoplar-master` (por lotes, 25 M de filas) y `--actualizar-entidades`.
