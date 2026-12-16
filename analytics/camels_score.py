@@ -27,7 +27,22 @@ from __future__ import annotations
 
 from typing import Dict, List
 
+import numpy as np
 import pandas as pd
+
+# Ratios cuyo denominador es un margen: si salen negativos es porque el margen
+# es negativo, que es el peor caso posible y no un gasto "bajo".
+NEGATIVO_ES_PEOR = {'GO_MNF'}
+
+
+def valores_para_color(valores, codigo: str, rango):
+    """Valores con los que se colorea un heatmap (no los que se muestran)."""
+    if codigo not in NEGATIVO_ES_PEOR or not rango:
+        return valores
+    color = np.array(valores, dtype=float, copy=True)
+    color[color < 0] = rango[1]
+    return color
+
 
 # Indicador -> True si "mayor valor = mejor desempeño"
 DIRECCION_INDICADOR: Dict[str, bool] = {
@@ -92,9 +107,13 @@ def calcular_score_camel(df_indicadores: pd.DataFrame, fecha, segmento: str = "T
     percentiles = pivote[['cooperativa', 'segmento']].copy()
     for codigo in todos_los_codigos:
         if codigo in pivote.columns:
-            percentiles[f"pct_{codigo}"] = _percentil_orientado(
-                pivote[codigo], DIRECCION_INDICADOR.get(codigo, True)
-            )
+            serie = pivote[codigo]
+            if codigo in NEGATIVO_ES_PEOR:
+                serie = serie.mask(serie < 0, np.inf)
+            pct = _percentil_orientado(serie, DIRECCION_INDICADOR.get(codigo, True))
+            if codigo in NEGATIVO_ES_PEOR:
+                pct = pct.mask(pivote[codigo] < 0, 0.0)
+            percentiles[f"pct_{codigo}"] = pct
 
     for letra, codigos in CATEGORIAS_CAMEL.items():
         columnas_pct = [f"pct_{c}" for c in codigos if f"pct_{c}" in percentiles.columns]
