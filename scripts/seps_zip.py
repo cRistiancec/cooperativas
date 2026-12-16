@@ -59,11 +59,56 @@ def _extraer_fecha_nombre(nombre: str) -> datetime | None:
     return datetime(anio, mes, calendar.monthrange(anio, mes)[1])
 
 
+def _inspeccionar_base_txt(zf: zipfile.ZipFile, nombre: str) -> ResultadoInspeccionZip:
+    """Base de datos mensual de la SEPS (TXT/CSV con FECHA DE CORTE y SEGMENTO).
+    El corte es la fecha máxima del archivo y en ese corte deben estar los cuatro
+    segmentos (mismo criterio que para los boletines XLSM)."""
+    import csv
+    import io
+
+    por_fecha: dict[datetime, set[str]] = {}
+    with zf.open(nombre) as fh:
+        texto = io.TextIOWrapper(fh, encoding="utf-8-sig", errors="replace", newline="")
+        cabecera = texto.readline()
+        sep = max(("\t", ";", ","), key=cabecera.count)
+        cols = [c.strip().strip('"').upper() for c in cabecera.rstrip("\r\n").split(sep)]
+        try:
+            i_f, i_s = cols.index("FECHA DE CORTE"), cols.index("SEGMENTO")
+        except ValueError as exc:
+            raise ValueError(f"{nombre}: faltan columnas FECHA DE CORTE/SEGMENTO") from exc
+        for fila in csv.reader(texto, delimiter=sep):
+            if len(fila) <= max(i_f, i_s):
+                continue
+            f = datetime.strptime(fila[i_f].strip()[:10], "%Y-%m-%d")
+            por_fecha.setdefault(f, set()).add(fila[i_s].strip().upper())
+    if not por_fecha:
+        raise ValueError(f"{nombre}: sin filas de datos")
+    corte = max(por_fecha)
+    segmentos = por_fecha[corte] & SEGMENTOS_ESPERADOS
+    faltantes = SEGMENTOS_ESPERADOS - segmentos
+    if faltantes:
+        raise ValueError(
+            f"El ZIP no contiene todos los segmentos esperados en el corte {corte.date()}: "
+            + ", ".join(sorted(faltantes))
+        )
+    return ResultadoInspeccionZip(fecha_corte=corte, segmentos=frozenset(segmentos),
+                                  archivos_xlsm=())
+
+
 def inspeccionar_zip_seps(zip_path: Path) -> ResultadoInspeccionZip:
-    """Exige los cuatro segmentos y una sola fecha de corte reconocible."""
+    """Exige los cuatro segmentos y una sola fecha de corte reconocible.
+    Acepta el formato de boletines (XLSM por segmento) y el de base de datos
+    mensual (un TXT/CSV con todas las entidades y meses del año)."""
     zip_path = Path(zip_path)
     if not zipfile.is_zipfile(zip_path):
         raise ValueError(f"El archivo descargado no es un ZIP valido: {zip_path}")
+
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        nombres = zf.namelist()
+        if not any(n.lower().endswith(".xlsm") for n in nombres):
+            planos = [n for n in nombres if n.lower().endswith((".txt", ".csv"))]
+            if planos:
+                return _inspeccionar_base_txt(zf, planos[0])
 
     fechas: dict[str, datetime] = {}
     segmentos: set[str] = set()

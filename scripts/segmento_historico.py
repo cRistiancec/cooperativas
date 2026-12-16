@@ -232,7 +232,11 @@ def leer_entidades_txt(contenido: bytes | str, fuente: str, df: pd.DataFrame | N
             except UnicodeDecodeError:
                 contenido = contenido.decode("latin-1")
     if df is None:
-        df = pd.read_csv(io.StringIO(contenido), sep="\t", dtype=str)
+        # La SEPS ha publicado el archivo con tabulador y, desde la republicación de
+        # oct-2026 del año 2026, con punto y coma: se detecta por la cabecera.
+        cabecera = contenido.split("\n", 1)[0]
+        sep = max(("\t", ";", ",", "|"), key=cabecera.count)
+        df = pd.read_csv(io.StringIO(contenido), sep=sep, dtype=str)
     df.columns = [c.strip().upper() for c in df.columns]
     req = {"FECHA_CORTE", "RUC", "RAZON_SOCIAL", "SEGMENTO"}
     if req - set(df.columns):
@@ -401,16 +405,22 @@ def aplicar_segmento_historico(df: pd.DataFrame, dim: pd.DataFrame) -> pd.DataFr
     Vectorizado por claves enteras para soportar ~25 M de filas."""
     if "cooperativa" not in df or not len(dim):
         return df
-    nombres = df["cooperativa"].astype(str)
     try:
         from procesar_balance_cooperativas import normalizar_nombre as _norm
     except ModuleNotFoundError:
         from scripts.procesar_balance_cooperativas import normalizar_nombre as _norm
-    reparados = {n: (_norm(reparar_mojibake(n)) if ("Ã" in n or "Â" in n) else n)
-                 for n in nombres.unique()}
-    nombres = nombres.map(reparados)       # solo para el cruce; df conserva su nombre
-    cats = pd.Index(nombres.unique())
-    cod_df = cats.get_indexer(nombres)
+    # Se opera sobre las categorías (≈ cientos de nombres) y luego se expande por
+    # código: evita materializar ~25 M de cadenas (astype(str)/str.upper), que
+    # agotaba la memoria. Resultado idéntico al cálculo fila a fila.
+    coop_cat = df["cooperativa"].astype(str) if not isinstance(df["cooperativa"].dtype, pd.CategoricalDtype) \
+        else df["cooperativa"]
+    coop_cat = coop_cat.astype("category")
+    raw = coop_cat.cat.categories.astype(str)
+    rep = pd.Index([_norm(reparar_mojibake(n)) if ("Ã" in n or "Â" in n) else n for n in raw])
+    cats = pd.Index(rep.unique())
+    codigos = coop_cat.cat.codes.to_numpy()
+    mapa = cats.get_indexer(rep)            # categoría original -> índice en cats
+    cod_df = np.where(codigos >= 0, mapa[codigos], -1)
     dim = dim.assign(cooperativa=dim["cooperativa"].astype(str))
     dim = dim[dim["cooperativa"].isin(cats)]
     clave_dim = _clave(cats.get_indexer(dim["cooperativa"]), dim["fecha"])
@@ -424,15 +434,17 @@ def aplicar_segmento_historico(df: pd.DataFrame, dim: pd.DataFrame) -> pd.DataFr
     seg_final = np.where(hallado, seg_dim[pos], previo)
     # Filas agregadas de la SEPS ("VT_TOTAL SEGMENTO 2", "VT_TOTAL MUTUALISTAS") no son
     # entidades: su segmento es el de la propia etiqueta oficial (no una estimación).
-    vt = nombres.str.upper().str.startswith("VT_TOTAL").to_numpy()
+    vt_cat = pd.Series(cats).str.upper().str.startswith("VT_TOTAL").to_numpy()
+    vt = np.zeros(len(df), bool) if not vt_cat.any() else (cod_df >= 0) & vt_cat[np.maximum(cod_df, 0)]
     if vt.any():
-        etiqueta = nombres[vt].str.upper().str.replace("VT_TOTAL", "", regex=False).str.strip().map(
+        etq_cat = pd.Series(cats).str.upper().str.replace("VT_TOTAL", "", regex=False).str.strip().map(
             lambda t: normalizar_segmento("MUTUALISTA" if t.startswith("MUTUALISTA") else t))
+        etiqueta = pd.Series(etq_cat.to_numpy(object)[cod_df[vt]])
         seg_final = seg_final.astype(object)
         seg_final[vt] = np.where(etiqueta.notna().to_numpy(), etiqueta.to_numpy(object), seg_final[vt])
         hallado = hallado.copy()
         hallado[vt] = etiqueta.notna().to_numpy()
-    df = df.copy()
+    df = df.copy(deep=False)
     df["segmento_historico"] = seg_final
     df["segmento_historico"] = df["segmento_historico"].astype("category")
     df["segmento_historico_estimado"] = ~hallado

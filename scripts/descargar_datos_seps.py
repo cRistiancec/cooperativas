@@ -249,6 +249,34 @@ def nombre_zip_indicadores(anio: int) -> str:
     return f"{anio}-EEFF-MEN.zip"
 
 
+def extraer_download_id_base_datos(html: str, anio: int,
+                                   panel_texto: str = "estados financieros mensuales") -> str | None:
+    """
+    ID de la "Base de Datos" anual (TXT con todas las entidades y TODOS los meses
+    del año) del panel indicado. El portal publica bajo el mismo encabezado
+    `<h5>` dos descargas: "Reportes" (boletines XLSM que se reemplazan cada mes)
+    y "Bases de Datos". El balance se toma de la base de datos: un mes no
+    ingerido a tiempo no se pierde cuando la SEPS reemplaza el boletín.
+    """
+    soup = BeautifulSoup(html, "html.parser")
+    anio_str = str(anio)
+    etiqueta = re.compile(r"(bases?\s+de\s+datos|reportes)", re.I)
+    for h5 in soup.find_all("h5"):
+        if panel_texto not in h5.get_text(strip=True).lower():
+            continue
+        panel = h5.find_parent("div", class_="panel")
+        seccion = panel if panel is not None else h5.parent
+        for a in seccion.find_all("a", href=True):
+            if anio_str not in a.get_text(strip=True) or "download_id" not in a["href"]:
+                continue
+            previo = a.find_previous(string=etiqueta)
+            if previo is not None and re.search(r"bases?\s+de\s+datos", previo, re.I):
+                match = re.search(r"download_id=(\d+)", a["href"])
+                if match:
+                    return match.group(1)
+    return None
+
+
 def main():
     ahora = datetime.now()
     anio = ahora.year
@@ -271,67 +299,88 @@ def main():
         sys.exit(2)
     print("  Hay datos nuevos disponibles. Procediendo con la descarga.")
 
-    # Scraping para obtener el download_id del año corriente
-    print(f"\n[2/3] Buscando enlace de descarga para el año {anio}...")
-    download_id = scrape_download_id(anio)
+    # Una sola consulta al portal para todas las fuentes.
+    print(f"\n[2/3] Buscando enlaces de descarga para el año {anio}...")
+    print(f"  Accediendo a {URL_SEPS} ...")
+    try:
+        resp = requests.get(URL_SEPS, headers=HEADERS, timeout=60)
+        resp.raise_for_status()
+        html = resp.text
+    except requests.RequestException as e:
+        print(f"  ERROR al acceder al portal SEPS: {e}")
+        sys.exit(1)
 
-    if download_id is None:
-        # Si no encontramos el año corriente, puede que aún no esté publicado
-        # Intentar con el año anterior si estamos en enero
-        if mes == 1:
-            print(f"  Intentando con el año {anio - 1} (estamos en enero)...")
-            download_id = scrape_download_id(anio - 1)
-
-    if download_id is None:
-        print("\nERROR: No se pudo encontrar el enlace de descarga en el portal SEPS.")
+    anio_fuente = anio
+    id_boletin = extraer_download_id(html, anio)
+    id_base = extraer_download_id_base_datos(html, anio)
+    if id_boletin is None and id_base is None and mes == 1:
+        print(f"  Intentando con el año {anio - 1} (estamos en enero)...")
+        anio_fuente = anio - 1
+        id_boletin = extraer_download_id(html, anio_fuente)
+        id_base = extraer_download_id_base_datos(html, anio_fuente)
+    print(f"  Base de datos mensual: download_id={id_base}")
+    print(f"  Boletines (Reportes):  download_id={id_boletin}")
+    if id_boletin is None:
+        print("\nERROR: No se encontró el boletín de Estados Financieros Mensuales (fuente de PyG/CAMEL).")
         print("Puede que la SEPS haya cambiado la estructura de su web.")
         sys.exit(1)
 
-    # Descargar primero a un temporal. La URL anual de la SEPS permanece
-    # estable aunque su contenido todavía corresponda al mes anterior.
-    print(f"\n[3/3] Descargando ZIP de Estados Financieros Mensuales {anio}...")
-    nombre_zip = nombre_zip_balance(anio)
-    destino_zip = BALANCES_DIR / nombre_zip
-    destino_temporal = BALANCES_DIR / f".{nombre_zip}.tmp"
-    destino_temporal.unlink(missing_ok=True)
-
-    ok = descargar_zip(download_id, destino_temporal)
-
-    if not ok:
-        sys.exit(1)
-
-    try:
-        inspeccion = inspeccionar_zip_seps(destino_temporal)
-    except (OSError, ValueError) as exc:
-        print(f"  ERROR: El ZIP descargado no superó la validación: {exc}")
-        destino_temporal.unlink(missing_ok=True)
-        sys.exit(1)
-
     fecha_actual = obtener_fecha_actual_datos()
-    print(f"  Fecha de corte dentro del ZIP: {inspeccion.fecha_corte:%Y-%m-%d}")
-    print(f"  Segmentos validados: {len(inspeccion.segmentos)}")
 
-    if fecha_actual is not None and inspeccion.fecha_corte <= fecha_actual:
-        print(
-            "  La SEPS aún sirve un ZIP sin un mes posterior a "
-            f"{fecha_actual:%Y-%m-%d}."
-        )
-        destino_temporal.unlink(missing_ok=True)
+    def _bajar_y_validar(download_id: str, destino: Path, etiqueta: str):
+        temporal = destino.parent / f".{destino.name}.tmp"
+        temporal.unlink(missing_ok=True)
+        print(f"\n  Descargando {etiqueta}...")
+        if not descargar_zip(download_id, temporal):
+            return None, None
+        try:
+            insp = inspeccionar_zip_seps(temporal)
+        except (OSError, ValueError) as exc:
+            print(f"  ADVERTENCIA: {etiqueta} no superó la validación: {exc}")
+            temporal.unlink(missing_ok=True)
+            return None, None
+        print(f"  {etiqueta}: corte {insp.fecha_corte:%Y-%m-%d}, segmentos {len(insp.segmentos)}")
+        return temporal, insp
+
+    # 1) Balance: base de datos mensual (todos los meses del año). Si no está
+    #    disponible o no valida, se usa el boletín como antes.
+    print(f"\n[3/3] Descargando fuentes {anio_fuente}...")
+    nombre_zip = nombre_zip_balance(anio_fuente)
+    destino_zip = BALANCES_DIR / nombre_zip
+    tmp_base, insp_base = (None, None)
+    if id_base is not None:
+        tmp_base, insp_base = _bajar_y_validar(id_base, destino_zip, "Base de datos mensual")
+
+    # 2) PyG/CAMEL: boletines XLSM (tablas dinámicas oficiales).
+    nombre_zip_ind = nombre_zip_indicadores(anio_fuente)
+    destino_ind = INDICADORES_DIR / nombre_zip_ind
+    tmp_bol, insp_bol = _bajar_y_validar(id_boletin, destino_ind, "Boletines XLSM")
+    if tmp_bol is None and tmp_base is None:
+        sys.exit(1)
+
+    insp_balance = insp_base or insp_bol
+    if fecha_actual is not None and insp_balance.fecha_corte <= fecha_actual:
+        print("  La SEPS aún no publica un mes posterior a "
+              f"{fecha_actual:%Y-%m-%d}.")
+        for t in (tmp_base, tmp_bol):
+            if t is not None:
+                t.unlink(missing_ok=True)
         print("\nSaliendo con código 2 (la fuente aún no avanzó).")
         sys.exit(2)
 
-    # Reemplazo atómico: la fuente anterior queda intacta ante cualquier fallo.
-    destino_temporal.replace(destino_zip)
-
-    # Copiar ZIP también a indicadores/ con nombre estándar.
-    # El mismo ZIP contiene los XLSM usados por procesar_camel.py y procesar_pyg.py.
-    nombre_zip_ind = nombre_zip_indicadores(anio)
-    destino_ind = INDICADORES_DIR / nombre_zip_ind
-    destino_ind_temporal = INDICADORES_DIR / f".{nombre_zip_ind}.tmp"
-    print(f"\n  Copiando ZIP a indicadores/{nombre_zip_ind} ...")
-    shutil.copy2(destino_zip, destino_ind_temporal)
-    destino_ind_temporal.replace(destino_ind)
-    print(f"  Copia completada: {destino_ind.stat().st_size / 1024 / 1024:.1f} MB")
+    # Reemplazos atómicos: la fuente anterior queda intacta ante cualquier fallo.
+    if tmp_base is not None:
+        tmp_base.replace(destino_zip)
+    else:
+        shutil.copy2(tmp_bol, destino_zip)
+        print("  ADVERTENCIA: balance tomado del boletín (base de datos no disponible).")
+    if tmp_bol is not None:
+        if insp_base is not None and insp_bol.fecha_corte != insp_base.fecha_corte:
+            print(f"  ADVERTENCIA: corte del boletín ({insp_bol.fecha_corte:%Y-%m-%d}) distinto "
+                  f"al de la base ({insp_base.fecha_corte:%Y-%m-%d}).")
+        tmp_bol.replace(destino_ind)
+    print(f"  Balance: balances_cooperativas/{nombre_zip}")
+    print(f"  PyG/CAMEL: indicadores/{nombre_zip_ind}")
 
     # Fuente secundaria best-effort: boletín de Patrimonio Técnico (Solvencia
     # oficial FS01). No afecta el código de salida de este script.

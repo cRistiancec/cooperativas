@@ -429,11 +429,21 @@ def generar_balance_parquet():
         print("\nCombinando datos históricos con nuevos...")
         # Pasar categorías a object sin materializar arreglos Unicode gigantes.
         # astype(str) llegó a requerir >6 GB para 24 millones de filas.
-        for col in ['segmento', 'cooperativa', 'codigo', 'cuenta', 'segmento_historico']:
-            if col in df_historico.columns:
-                df_historico[col] = df_historico[col].astype('object')
+        # Además, convertir a object 25M+ filas y concatenar agotaba la RAM (8 GB):
+        # se unen las categorías de ambos lados y se concatena como `category`
+        # (mismos valores, una fracción de la memoria).
         df_nuevos = pd.concat(dataframes, ignore_index=True)
+        for col in ['segmento', 'cooperativa', 'codigo', 'cuenta', 'segmento_historico']:
+            if col in df_historico.columns and col in df_nuevos.columns:
+                h = df_historico[col]
+                cats_h = h.cat.categories if isinstance(h.dtype, pd.CategoricalDtype) else pd.Index(h.dropna().unique())
+                extra = pd.Index(df_nuevos[col].dropna().unique()).difference(cats_h)
+                tipo = pd.CategoricalDtype(cats_h.append(extra))
+                df_historico[col] = h.astype(tipo)
+                df_nuevos[col] = df_nuevos[col].astype(tipo)
         df_final = pd.concat([df_historico, df_nuevos], ignore_index=True)
+        del df_historico, df_nuevos, dataframes
+        import gc; gc.collect()
     elif df_historico is not None and len(dataframes) == 0:
         print("\nNo hay datos nuevos que agregar. El parquet ya está actualizado.")
         df_final = df_historico
@@ -444,7 +454,7 @@ def generar_balance_parquet():
     # Unificar segmento: cada cooperativa toma el segmento de su último dato
     print("Unificando segmentos...")
     ultimo_segmento = (
-        df_final.sort_values('fecha')
+        df_final[['fecha', 'cooperativa', 'segmento']].sort_values('fecha', kind='stable')
         .drop_duplicates(subset=['cooperativa'], keep='last')[['cooperativa', 'segmento']]
         .set_index('cooperativa')['segmento']
     )

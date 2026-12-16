@@ -14,7 +14,10 @@ class PanelTests(unittest.TestCase):
         self.assertTrue(set(self.d.segmento_repo) <= {"SEGMENTO 1", "SEGMENTO 2", "SEGMENTO 3"})
     def test_procedencia_valida_y_corte(self):
         self.assertTrue(set(self.d.segmento_procedencia) <= {"exacto_mes", "arrastrado", "estimado", "balance_historico"})
-        self.assertEqual(pd.Timestamp(self.d.fecha.max()), pd.Timestamp("2026-09-30"))
+        # El corte del panel debe coincidir con el del balance (metadata), no con una fecha fija.
+        import json
+        corte = json.loads((RAIZ / "master_data" / "metadata.json").read_text(encoding="utf-8"))["fecha_max"]
+        self.assertEqual(pd.Timestamp(self.d.fecha.max()), pd.Timestamp(corte))
     def test_identidad_contable(self):   # ene-nov: A = P + Pat + resultado YTD; dic: A = P + Pat (resultado ya cerrado en Pat)
         res = self.d.resultado_ytd.where(self.d.fecha.dt.month != 12, 0.0)
         r = ((self.d.activos - self.d.pasivos - self.d.patrimonio - res).abs() / self.d.activos).max()

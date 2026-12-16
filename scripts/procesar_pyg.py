@@ -142,10 +142,16 @@ def combinar_historico_pyg(
     if 'segmento_historico' not in df_fuente.columns:
         df_fuente['segmento_historico'] = df_fuente['segmento']
         df_fuente['segmento_historico_estimado'] = True
-    fechas_reemplazo = df_fuente['fecha'].dropna().unique()
-    df_historico = df_historico[
-        ~df_historico['fecha'].isin(fechas_reemplazo)
-    ]
+    # Se reemplazan solo los pares (mes, segmento) que la fuente trae. Reemplazar
+    # meses completos borraba un segmento entero cuando su boletín venía
+    # desactualizado (nov-2026: el boletín Segmento 3 traía solo ene-jun).
+    # El par del histórico usa el segmento point-in-time (segmento_historico),
+    # comparable con el segmento tal como lo reporta la fuente.
+    pares_fuente = pd.MultiIndex.from_frame(
+        df_fuente[['fecha', 'segmento']].astype({'segmento': str}).drop_duplicates())
+    pares_hist = pd.MultiIndex.from_arrays(
+        [df_historico['fecha'], df_historico['segmento_historico'].astype(str)])
+    df_historico = df_historico[~pares_hist.isin(pares_fuente)]
 
     for col in ['segmento', 'cooperativa', 'codigo', 'cuenta', 'segmento_historico']:
         df_historico[col] = df_historico[col].astype('object')
@@ -156,6 +162,68 @@ def combinar_historico_pyg(
         f"{len(df_historico):,} registros anteriores a los meses reemplazados"
     )
     return pd.concat([df_historico, df_fuente], ignore_index=True)
+
+
+VT_TOTAL_POR_SEGMENTO = {
+    'SEGMENTO 1': 'VT_TOTAL SEGMENTO 1',
+    'SEGMENTO 1 MUTUALISTA': 'VT_TOTAL MUTUALISTAS',
+    'SEGMENTO 2': 'VT_TOTAL SEGMENTO 2',
+    'SEGMENTO 3': 'VT_TOTAL SEGMENTO 3',
+}
+
+
+def completar_desde_balance(df_fuente: pd.DataFrame, output_path: Path) -> pd.DataFrame:
+    """Completa los pares (mes, segmento) que el boletín no trae y que tampoco
+    existen en el histórico, con las cuentas 4 y 5 del balance (Base de Datos
+    mensual oficial de la SEPS). Son el mismo saldo acumulado del año: donde
+    ambas fuentes existen coinciden al centavo. Se usan solo los códigos que
+    PyG ya publica y los totales VT_TOTAL se recalculan como suma del segmento."""
+    balance_path = MASTER_DATA_DIR / "balance.parquet"
+    if not balance_path.exists() or not output_path.exists():
+        return df_fuente
+    hist = pd.read_parquet(output_path, columns=['fecha', 'segmento_historico', 'codigo', 'cuenta'])
+    hist['fecha'] = pd.to_datetime(hist['fecha'])
+    pares_hist = set(zip(hist['fecha'], hist['segmento_historico'].astype(str)))
+    fuente = df_fuente.assign(fecha=pd.to_datetime(df_fuente['fecha']))
+    pares_fuente = set(zip(fuente['fecha'], fuente['segmento'].astype(str)))
+    fechas = sorted(fuente['fecha'].dropna().unique())
+    faltan = [(f, s) for f in fechas for s in VT_TOTAL_POR_SEGMENTO
+              if (f, s) not in pares_fuente and (f, s) not in pares_hist]
+    if not faltan:
+        return df_fuente
+
+    cuentas = (hist.astype({'codigo': str, 'cuenta': str})
+               .drop_duplicates('codigo').set_index('codigo')['cuenta'])
+    import pyarrow.parquet as pq
+    bal = pq.read_table(
+        balance_path,
+        columns=['fecha', 'cooperativa', 'codigo', 'valor', 'segmento_historico'],
+        filters=[('fecha', 'in', [pd.Timestamp(f) for f in sorted({f for f, _ in faltan})])],
+    ).to_pandas()
+    bal = bal.astype({'codigo': str, 'cooperativa': str, 'segmento_historico': str})
+    bal = bal[bal['codigo'].isin(cuentas.index)]
+    bal = bal[[(f, s) in set(faltan) for f, s in zip(bal['fecha'], bal['segmento_historico'])]]
+    if bal.empty:
+        return df_fuente
+    bal = bal.rename(columns={'segmento_historico': 'segmento'})
+    vt = (bal.groupby(['fecha', 'segmento', 'codigo'], as_index=False)['valor'].sum()
+          .assign(cooperativa=lambda d: d['segmento'].map(VT_TOTAL_POR_SEGMENTO)))
+    nuevo = pd.concat([bal, vt], ignore_index=True)
+    nuevo['cuenta'] = nuevo['codigo'].map(cuentas)
+    nuevo['ruc'] = pd.NA
+    nuevo['segmento_historico'] = nuevo['segmento']
+    nuevo['segmento_historico_estimado'] = False
+    for f, s in sorted(faltan):
+        n = int(((nuevo['fecha'] == f) & (nuevo['segmento'] == s)).sum())
+        if n:
+            print(f"  [PyG] {pd.Timestamp(f):%Y-%m} {s}: completado desde la Base de Datos SEPS ({n:,} registros)")
+    nuevo = nuevo[df_fuente.columns]
+    for col in ['segmento', 'cooperativa', 'codigo', 'cuenta', 'segmento_historico']:
+        nuevo[col] = nuevo[col].astype('object')
+    fuente = df_fuente.copy()
+    for col in ['segmento', 'cooperativa', 'codigo', 'cuenta', 'segmento_historico']:
+        fuente[col] = fuente[col].astype('object')
+    return pd.concat([fuente, nuevo], ignore_index=True)
 
 
 def desacumular_valores(df: pd.DataFrame) -> pd.DataFrame:
@@ -252,6 +320,7 @@ def procesar_pyg():
               'segmento_historico', 'segmento_historico_estimado']].copy()
 
     output_path = MASTER_DATA_DIR / "pyg.parquet"
+    df = completar_desde_balance(df, output_path)
     df = combinar_historico_pyg(df, output_path)
 
     # Agregar valores de cooperativas duplicadas (mismo fecha, codigo, cooperativa)
