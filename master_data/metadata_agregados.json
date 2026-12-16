@@ -1,5 +1,5 @@
 {
-  "fecha_generacion": "2026-10-18T15:01:41.364623",
+  "fecha_generacion": "2026-12-15T22:03:08.565687",
   "archivos_generados": [
     "agg_metricas_sistema.parquet",
     "agg_ranking_cooperativas.parquet",
@@ -7,9 +7,9 @@
     "agg_catalogo_cooperativas.parquet",
     "agg_metricas_sistema_historico.parquet"
   ],
-  "registros_originales": 24873126,
+  "registros_originales": 25362347,
   "fechas": {
     "min": "2018-01-31 00:00:00",
-    "max": "2026-09-30 00:00:00"
+    "max": "2026-11-30 00:00:00"
   }
 }
