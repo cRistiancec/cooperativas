@@ -146,13 +146,11 @@ import warnings; warnings.filterwarnings('ignore')
 from streamlit.testing.v1 import AppTest
 at = AppTest.from_file("pages/10_CAMEL_Score.py", default_timeout=%d)
 at.run()
-sb = next((s for s in at.sidebar.selectbox if s.label == "Segmento"), None)
+sb = next((s for s in at.radio if s.label == "Segmento"), None)
 if sb is None:
-    print("EXCEPTION: selectbox del Filtro Global de Segmento no encontrado")
+    print("EXCEPTION: botones del Filtro Global de Segmento no encontrados")
 else:
-    opciones = sb.options
-    if len(opciones) > 1:
-        sb.set_value(opciones[1]).run()
+    sb.set_value("SEGMENTO 1").run()
     print("EXCEPTION:", at.exception[0].value) if at.exception else print("OK")
 """ % UMBRAL_SEGUNDOS
         resultado = _ejecutar_apptest(codigo)

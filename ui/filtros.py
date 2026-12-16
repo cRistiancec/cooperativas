@@ -43,6 +43,31 @@ SPS_SEGMENTO_KEY = "sps_segmento_global"
 # por eso se re-hidrata desde SPS_SEGMENTO_KEY antes de cada render.
 _SPS_SEGMENTO_WIDGET_KEY = "_sps_segmento_widget"
 
+# Espacio que `render_sidebar()` reserva arriba del reporte (área principal), para
+# que el filtro se vea siempre, esté como esté el menú lateral.
+SPS_SLOT_KEY = "_sps_slot_filtro_segmento"
+
+# Solo cambia el texto del botón; el valor sigue siendo el de los datos.
+ETIQUETAS_SEGMENTO = {
+    "SEGMENTO 1": "Segmento 1",
+    "SEGMENTO 1 MUTUALISTA": "Mutualistas",
+    "SEGMENTO 2": "Segmento 2",
+    "SEGMENTO 3": "Segmento 3",
+}
+MUTUALISTAS = "SEGMENTO 1 MUTUALISTA"
+
+
+def panel_sin_mutualistas(segmento: str) -> bool:
+    """Avisa y devuelve True si se pidió Mutualistas en una vista basada en el panel S1–S3."""
+    if segmento != MUTUALISTAS:
+        return False
+    st.info(
+        "Este análisis usa el panel de vulnerabilidad, que cubre los Segmentos 1, 2 y 3 y "
+        "**no incluye Mutualistas**. Elige otro segmento en el filtro. Las Mutualistas están "
+        "disponibles en Panorama, Balance, PyG, CAMEL y los módulos de riesgo."
+    )
+    return True
+
 
 def _cargar_valor_persistente() -> None:
     """Copia el valor persistente a la key del widget, antes de crearlo."""
@@ -69,10 +94,14 @@ def render_filtro_segmento() -> str:
     """
     segmentos = ["Todos"] + obtener_segmentos_disponibles_rapido()
     _cargar_valor_persistente()
-    return st.sidebar.selectbox(
+    destino = st.session_state.get(SPS_SLOT_KEY) or st.sidebar
+    seleccion = destino.radio(
         "Segmento",
         options=segmentos,
+        horizontal=True,
+        format_func=lambda s: ETIQUETAS_SEGMENTO.get(s, s),
         key=_SPS_SEGMENTO_WIDGET_KEY,
         on_change=_guardar_valor_persistente,
         help="Filtra toda la página por segmento. La selección se mantiene al navegar entre módulos.",
     )
+    return seleccion

@@ -50,8 +50,8 @@ from utils.data_loader import (  # noqa: E402
 )
 
 # Páginas que ofrecen análisis por cooperativa/segmento y deben usar el
-# Filtro Global de Segmento (ui/filtros.py). Excluida pages/15_Asistente_IA.py:
-# es un chat sin cortes de datos propios, no un módulo de análisis.
+# Filtro Global de Segmento (ui/filtros.py). Excluida pages/19 (calidad de datos
+# y trazabilidad), que no es un módulo de análisis.
 PAGINAS_CON_FILTRO_SEGMENTO = [
     "Inicio.py",
     "pages/1_Panorama.py",
@@ -68,6 +68,10 @@ PAGINAS_CON_FILTRO_SEGMENTO = [
     "pages/12_Stress_Testing.py",
     "pages/13_Modelos_Predictivos.py",
     "pages/14_Machine_Learning.py",
+    "pages/15_Asistente_IA.py",
+    "pages/16_Resumen_Validado.py",
+    "pages/17_Comparativo_Segmentos.py",
+    "pages/18_Vulnerabilidad_Ficha.py",
 ]
 
 # Fuentes con columna `fecha` que deben compartir el mismo corte.
@@ -519,8 +523,9 @@ at.run()
 if at.exception:
     print("EXCEPTION:", at.exception[0].value)
 else:
-    sb = next((s for s in list(at.sidebar.selectbox) + list(at.selectbox) if s.label == "Segmento"), None)
-    print("VALOR:", sb.value if sb is not None else "SELECTOR_NO_ENCONTRADO")
+    sb = next((s for s in at.radio if s.label == "Segmento"), None)
+    valor = sb.value if sb is not None else "SELECTOR_NO_ENCONTRADO"
+    print("VALOR:", valor[0] if isinstance(valor, list) and valor else valor)
     print("PERSISTENTE:", at.session_state[SPS_SEGMENTO_KEY])
 """
                 proceso = subprocess.run(
@@ -553,12 +558,11 @@ from streamlit.testing.v1 import AppTest
 from ui.filtros import SPS_SEGMENTO_KEY
 at = AppTest.from_file("pages/1_Panorama.py", default_timeout=400)
 at.run()
-sb = next((s for s in list(at.sidebar.selectbox) + list(at.selectbox) if s.label == "Segmento"), None)
+sb = next((s for s in at.radio if s.label == "Segmento"), None)
 if sb is None:
     print("EXCEPTION: selector Segmento no encontrado")
 else:
-    opciones = [o for o in sb.options if o != "Todos"]
-    sb.set_value(opciones[0]).run()
+    sb.set_value("SEGMENTO 1 MUTUALISTA").run()
     print("EXCEPTION:", at.exception[0].value) if at.exception else print("OK")
     print("PERSISTENTE:", at.session_state[SPS_SEGMENTO_KEY])
 """

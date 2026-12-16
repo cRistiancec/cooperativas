@@ -148,6 +148,10 @@ def render_sidebar(metadata: Optional[Dict[str, Any]] = None) -> None:
     """
     metadata = metadata or {}
 
+    # Espacio arriba del reporte para `ui.filtros.render_filtro_segmento()`. Va en el
+    # área principal: en el menú lateral queda oculto al desplegarse la lista de páginas.
+    st.session_state["_sps_slot_filtro_segmento"] = st.container()
+
     with st.sidebar:
         st.markdown("### Radar Cooperativo Ecuador")
         st.caption("CEO · DATAMETRICS")
