@@ -6,6 +6,18 @@ ni se alteran resultados numéricos.
 
 ---
 
+## [Sin publicar] — 2026-12-16
+
+Auditoría y correcciones. Autor: Eco. Cristian Coronel Quezada, MBA.
+
+### Corregido
+- CAMEL: un margen financiero negativo recibía uno de los mejores percentiles de `GO_MNF`; ahora recibe 0.
+
+### Cambiado
+- Actualización mensual en ciclo 13–22 con rama candidata, preparada para un runner en Ecuador (`docs/AUTOMATIZACION.md`). La orquestación pasa del YAML a `scripts/actualizar_datos.py`.
+
+---
+
 ## [Datos 2026-11] — 2026-12-15 — Corte a noviembre 2026 y fuente robusta del balance
 Expediente completo: `docs/cierre/ACTUALIZACION_2026-11.md`.
 
