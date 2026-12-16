@@ -31,4 +31,4 @@ statsmodels==0.14.6
 
 # Asistente Inteligente (integración opcional con Claude/Anthropic)
 anthropic==0.117.1
-# Reinicio de Streamlit Cloud: 2026-12-16, filtro de segmento (un cambio en este archivo reinicia la app)
+# Reinicio de Streamlit Cloud: 2026-12-16, homologacion de nombres (un cambio en este archivo reinicia la app)

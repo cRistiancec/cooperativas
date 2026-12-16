@@ -47,6 +47,51 @@ MASTER_DATA_DIR = Path(__file__).parent.parent / "master_data"
 
 
 # =============================================================================
+# HOMOLOGACIÓN DE NOMBRES
+# =============================================================================
+# Misma entidad (mismo RUC) que la SEPS pasó a reportar con otro nombre, en meses
+# que no se solapan. Se unifica al leer: los archivos de master_data/ conservan el
+# nombre de la fuente, que el pipeline usa como evidencia de liquidación.
+HOMOLOGACION_NOMBRES = {
+    # RUC 0190158977001
+    "CREA LTDA EN LIQUIDACION": "CREA LTDA",
+    # RUC 1890080967001
+    "CAMARA DE COMERCIO DE AMBATO LTDA EN LIQUIDACION": "CAMARA DE COMERCIO DE AMBATO LTDA",
+    # RUC 1792266246001
+    "COOP CATAR LTDA EN LIQUIDACION": "COOP CATAR LTDA",
+    # RUC 1791289609001
+    "DEL DISTRITO METROPOLITANO DE QUITO AMAZONAS EN LIQUIDACION": "DEL DISTRITO METROPOLITANO DE QUITO AMAZONAS",
+    # RUC 1790976262001
+    "JUAN DE SALINAS EN LIQUIDACION": "JUAN DE SALINAS",
+    # RUC 0591712470001
+    "PILAHUIN EN LIQUIDACION": "PILAHUIN",
+}
+
+
+def homologar_nombres(df: pd.DataFrame, columna: str = "cooperativa") -> pd.DataFrame:
+    """Reemplaza (in situ) los nombres alternos por el nombre único de la entidad."""
+    if columna not in df.columns:
+        return df
+    serie = df[columna]
+    for alterno, unico in HOMOLOGACION_NOMBRES.items():
+        mascara = (serie == alterno).to_numpy()
+        if not mascara.any():
+            continue
+        if isinstance(serie.dtype, pd.CategoricalDtype):
+            if unico not in serie.cat.categories:
+                serie = serie.cat.add_categories([unico])
+            else:
+                serie = serie.copy()
+            serie[mascara] = unico
+            serie = serie.cat.remove_categories([alterno])
+        else:
+            serie = serie.copy()
+            serie[mascara] = unico
+    df[columna] = serie
+    return df
+
+
+# =============================================================================
 # CARGA DE DATOS PRE-AGREGADOS (RÁPIDO)
 # =============================================================================
 
@@ -71,7 +116,7 @@ def cargar_ranking_cooperativas() -> pd.DataFrame:
     filepath = MASTER_DATA_DIR / "agg_ranking_cooperativas.parquet"
     if not filepath.exists():
         return pd.DataFrame()
-    return pd.read_parquet(filepath)
+    return homologar_nombres(pd.read_parquet(filepath))
 
 
 @st.cache_data(ttl=3600)
@@ -83,7 +128,7 @@ def cargar_series_temporales() -> pd.DataFrame:
     filepath = MASTER_DATA_DIR / "agg_series_temporales.parquet"
     if not filepath.exists():
         return pd.DataFrame()
-    return pd.read_parquet(filepath)
+    return homologar_nombres(pd.read_parquet(filepath))
 
 
 @st.cache_data(ttl=3600)
@@ -95,7 +140,16 @@ def cargar_catalogo_cooperativas() -> pd.DataFrame:
     filepath = MASTER_DATA_DIR / "agg_catalogo_cooperativas.parquet"
     if not filepath.exists():
         return pd.DataFrame()
-    return pd.read_parquet(filepath)
+    df = pd.read_parquet(filepath)
+    alterno = df["cooperativa"].isin(HOMOLOGACION_NOMBRES)
+    if not alterno.any():
+        return df
+    # Se conserva la fila del nombre alterno (trae los activos más recientes).
+    df = pd.concat([df[alterno], df[~alterno]])
+    df = homologar_nombres(df).drop_duplicates(subset="cooperativa", keep="first")
+    df = df.sort_values("activos_ultimo", ascending=False).reset_index(drop=True)
+    df["ranking"] = range(1, len(df) + 1)
+    return df
 
 
 # =============================================================================
@@ -489,6 +543,7 @@ def cargar_balance_por_codigos(codigos: Tuple[str, ...]) -> pd.DataFrame:
         tabla = pq.read_table(filepath, columns=columnas, filters=[('codigo', 'in', list(codigos))])
         df = tabla.to_pandas(split_blocks=True, self_destruct=True)
         del tabla
+        df = homologar_nombres(df)
 
         if not pd.api.types.is_datetime64_any_dtype(df['fecha']):
             df['fecha'] = pd.to_datetime(df['fecha'])
@@ -514,7 +569,7 @@ def cargar_balance() -> Tuple[pd.DataFrame, Dict[str, Any]]:
     with medir_rendimiento("cargar_balance"):
         # Cargar solo columnas necesarias (excluir ruc y nivel que no se usan en la UI)
         columnas_necesarias = ['fecha', 'segmento', 'cooperativa', 'codigo', 'cuenta', 'valor']
-        df = _leer_parquet_eficiente(filepath, columnas_necesarias)
+        df = homologar_nombres(_leer_parquet_eficiente(filepath, columnas_necesarias))
 
         # Convertir fecha si es necesario
         if not pd.api.types.is_datetime64_any_dtype(df['fecha']):
@@ -543,7 +598,11 @@ def cargar_metadata() -> Dict[str, Any]:
     if not filepath.exists():
         return {}
     with open(filepath, 'r', encoding='utf-8') as f:
-        return json.load(f)
+        metadata = json.load(f)
+    catalogo = cargar_catalogo_cooperativas()
+    if not catalogo.empty and "cooperativas" in metadata:
+        metadata["cooperativas"] = len(catalogo)  # entidades, ya homologadas
+    return metadata
 
 
 @st.cache_data(ttl=3600)
@@ -563,7 +622,7 @@ def cargar_indicadores() -> Tuple[pd.DataFrame, Dict[str, Any]]:
         df_original = pd.read_parquet(filepath)
         registros_originales = len(df_original)
 
-        df = df_original.copy()
+        df = homologar_nombres(df_original.copy())
 
         # Filtrar indicadores vacíos
         mask_indicador_valido = df['indicador'].fillna('').str.strip() != ''
@@ -646,7 +705,8 @@ def cargar_segmento_historico() -> pd.DataFrame:
         df['segmento_historico_estimado'] = df['segmento_historico'].isna()
         df['segmento_historico'] = df['segmento_historico'].fillna(df['segmento_actual'])
 
-    return df
+    # Después del cruce con la dimensión, que está indexada por el nombre de la fuente.
+    return homologar_nombres(df)
 
 
 @st.cache_data(ttl=3600)
@@ -668,7 +728,17 @@ def cargar_entidades() -> pd.DataFrame:
             "estado", "cambio_segmento_detectado", "n_segmentos_historicos",
             "pct_segmento_historico_estimado", "ultima_fecha_reportada", "observaciones",
         ])
-    return pd.read_parquet(filepath)
+    df = pd.read_parquet(filepath)
+    for alterno, unico in HOMOLOGACION_NOMBRES.items():
+        viejo, nuevo = df["nombre"] == unico, df["nombre"] == alterno
+        if not (viejo.any() and nuevo.any()):
+            continue
+        # Estado y fecha final los da el registro más reciente; inicio y RUC, el original.
+        for col in ["fecha_fin_datos", "estado", "ultima_fecha_reportada", "observaciones"]:
+            if col in df.columns:
+                df.loc[viejo, col] = df.loc[nuevo, col].iloc[0]
+        df = df[~nuevo]
+    return df.reset_index(drop=True)
 
 
 @st.cache_data(ttl=3600)
@@ -753,7 +823,7 @@ def cargar_pyg() -> Tuple[pd.DataFrame, Dict[str, Any]]:
         # Cargar solo columnas necesarias (excluir ruc que no se usa en la UI)
         columnas_necesarias = ['fecha', 'segmento', 'cooperativa', 'codigo', 'cuenta',
                                'valor_acumulado', 'valor_mes', 'valor_12m']
-        df = _leer_parquet_eficiente(filepath, columnas_necesarias)
+        df = homologar_nombres(_leer_parquet_eficiente(filepath, columnas_necesarias))
 
         # Excluir filas de subtotal VT_TOTAL* (ver docstring) antes de cualquier
         # otro procesamiento, para que ningún consumidor las vea.
