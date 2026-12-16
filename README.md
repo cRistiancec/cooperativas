@@ -182,7 +182,7 @@ Optimizaciones aplicadas:
 ## Instalacion y Uso
 
 ### Requisitos
-- Python 3.8+
+- Python 3.12
 - Streamlit 1.28+
 - Pandas, NumPy, Plotly, PyArrow
 
@@ -203,7 +203,7 @@ Acceder en: http://localhost:8502
 
 ## Despliegue en Streamlit Cloud
 
-La aplicacion esta desplegada en Streamlit Cloud y se actualiza automaticamente con cada push a `main`.
+La aplicacion esta desplegada en Streamlit Cloud y se actualiza con cada push a `main`. La actualizacion mensual de datos (ciclo 13-22, desde un equipo en Ecuador) se describe en [`docs/AUTOMATIZACION.md`](docs/AUTOMATIZACION.md).
 
 - **Archivo principal**: `Inicio.py`
 - **Rama**: `main`
@@ -227,7 +227,7 @@ Cooperativas que cambiaron de segmento a lo largo del tiempo (70+) toman el segm
 
 ## Tecnologias Utilizadas
 
-- **Python 3.8+**: Lenguaje principal
+- **Python 3.12**: Lenguaje principal
 - **Streamlit 1.28+**: Framework de dashboard interactivo
 - **Pandas**: Manipulacion y analisis de datos
 - **Plotly**: Visualizaciones interactivas
