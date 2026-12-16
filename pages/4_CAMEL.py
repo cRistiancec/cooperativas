@@ -25,6 +25,7 @@ from config.indicator_mapping import (
     ESCALAS_COLORES_HEATMAP,
     RANGOS_HEATMAP,
 )
+from analytics.financial_engine import valores_para_color
 from utils.charts import (
     altura_por_categorias,
     layout_leyenda_series,
@@ -442,13 +443,14 @@ def main():
                 y_labels = truncar_nombres_unicos([str(n) for n in heatmap_data.index])
 
                 fig_heat = go.Figure(data=go.Heatmap(
-                    z=heatmap_data.values,
+                    z=valores_para_color(heatmap_data.values, indicador_codigo_heat, rango),
+                    customdata=heatmap_data.values,
                     x=heatmap_data.columns,
                     y=y_labels,
                     colorscale=colorscale,
                     zmin=zmin,
                     zmax=zmax,
-                    hovertemplate='Cooperativa: %{y}<br>Período: %{x}<br>Valor: %{z:.2f}%<extra></extra>',
+                    hovertemplate='Cooperativa: %{y}<br>Período: %{x}<br>Valor: %{customdata:.2f}%<extra></extra>',
                     colorbar=dict(title='Valor (%)')
                 ))
 
@@ -463,6 +465,8 @@ def main():
                 )
 
                 st.plotly_chart(fig_heat, width='stretch')
+                if indicador_codigo_heat == 'GO_MNF':
+                    st.caption("Un valor negativo indica margen financiero negativo y se colorea como el peor caso.")
             else:
                 st.warning("No hay datos suficientes para el heatmap.")
 

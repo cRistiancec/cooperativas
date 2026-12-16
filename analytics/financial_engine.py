@@ -107,6 +107,7 @@ from analytics.camels_score import (
     DIRECCION_INDICADOR,
     INDICADORES_VULNERABILIDAD,
     calcular_score_camel,
+    valores_para_color,
     clasificar_score,
 )
 
@@ -246,7 +247,7 @@ __all__ = [
     "PESOS_IIS", "calcular_indice_importancia_sistemica",
     # Rentabilidad / Score CAMEL
     "DIRECCION_INDICADOR", "CATEGORIAS_CAMEL", "INDICADORES_VULNERABILIDAD",
-    "calcular_score_camel", "clasificar_score",
+    "calcular_score_camel", "clasificar_score", "valores_para_color",
     # Rentabilidad — tasas implícitas, spread, ROE ajustado
     "CODIGO_INTERES_CAUSADO_DEPOSITOS", "CODIGO_INTERES_GANADO_CARTERA",
     "CODIGO_INGRESOS_TOTAL", "CODIGO_GASTOS_TOTAL", "CODIGO_OTROS_INGRESOS",
