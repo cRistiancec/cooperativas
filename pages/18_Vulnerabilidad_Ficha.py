@@ -7,7 +7,8 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
-from ui import aplicar_tema, render_sidebar
+from ui import aplicar_tema, render_filtro_segmento, render_sidebar
+from ui.filtros import panel_sin_mutualistas
 from utils.data_loader import cargar_metadata
 from utils.panel_vulnerabilidad import INDICADORES, PROCEDENCIA_TXT, REGLA_Z, SEGMENTOS, boton_csv, cargar_panel, fechas_panel
 
@@ -39,16 +40,18 @@ def _resumen(largo: pd.DataFrame, umbral: float, pan: pd.DataFrame) -> pd.DataFr
 
 def main():
     render_sidebar(cargar_metadata())
+    segmento_sel = render_filtro_segmento()
     st.title("🚨 Perfil de vulnerabilidad y ficha por cooperativa")
     d = cargar_panel()
     if d.empty: st.error("Panel no disponible."); return
+    if panel_sin_mutualistas(segmento_sel): return
     st.warning("**Alcance de las señales.** Las alertas son *desviaciones estadísticas internas* respecto de cooperativas del mismo segmento y fecha. "
                "**No son umbrales regulatorios** ni una probabilidad de insolvencia o quiebra: no existe un modelo predictivo validado "
                "(ver docs/VULNERABILIDAD_MODULO.md). La única regla no estadística es *patrimonio total negativo* (A − P < 0), una condición contable observable.")
     tab1, tab2 = st.tabs(["Alertas por fecha", "Ficha por cooperativa"])
     with tab1:
         f = st.selectbox("Fecha de corte", fechas_panel(d), format_func=lambda x: pd.Timestamp(x).strftime("%m/%Y"), key="v_fecha")
-        segs = st.multiselect("Segmentos", SEGMENTOS, default=SEGMENTOS, key="v_segs")
+        segs = st.multiselect("Segmentos", SEGMENTOS, default=SEGMENTOS, key="v_segs") if segmento_sel == "Todos" else [segmento_sel]
         umbral = st.select_slider("Umbral interno de z robusto", options=UMBRALES, value=2.0, key="v_umbral")
         st.caption("Regla: " + REGLA_Z + f" ≥ {umbral:g}.")
         pan = d[d.fecha == pd.Timestamp(f)]; largo = _z_largo(f)
@@ -70,7 +73,10 @@ def main():
             st.dataframe(sens, width="stretch", hide_index=True); boton_csv(sens, "sensibilidad_umbral.csv", "dl_sens")
             st.caption("El número de señales es muy sensible al umbral: cualquier lista de alertas depende de esa elección interna y no de un criterio regulatorio.")
     with tab2:
-        nombres = sorted(d[d.fecha == d.fecha.max()].cooperativa.unique()) or sorted(d.cooperativa.unique())
+        ult_corte = d[d.fecha == d.fecha.max()]
+        if segmento_sel != "Todos": ult_corte = ult_corte[ult_corte.segmento_repo == segmento_sel]
+        nombres = sorted(ult_corte.cooperativa.unique())
+        if not nombres: st.info("Sin cooperativas de este segmento en el último corte."); return
         c = st.selectbox("Cooperativa", nombres, key="v_coop")
         x = d[d.cooperativa == c].sort_values("fecha"); ult = x.iloc[-1]
         k1, k2, k3 = st.columns(3)

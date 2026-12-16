@@ -6,7 +6,8 @@ sys.path.append(str(Path(__file__).parent.parent))
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
-from ui import aplicar_tema, render_sidebar
+from ui import aplicar_tema, render_filtro_segmento, render_sidebar
+from ui.filtros import panel_sin_mutualistas
 from utils.data_loader import cargar_metadata
 from utils.panel_vulnerabilidad import INDICADORES, SEGMENTOS, VISTAS, boton_csv, cargar_panel, composicion, descriptivos, fechas_panel, filtrar_vista
 
@@ -16,12 +17,15 @@ COL = {"SEGMENTO 1": "#2563EB", "SEGMENTO 2": "#F59E0B", "SEGMENTO 3": "#10B981"
 
 def main():
     render_sidebar(cargar_metadata())
+    segmento_sel = render_filtro_segmento()
     st.title("📊 Comparación entre segmentos 1, 2 y 3")
     d = cargar_panel()
     if d.empty: st.error("Panel no disponible."); return
+    if panel_sin_mutualistas(segmento_sel): return
     st.sidebar.markdown("### Filtros")
     ind = st.sidebar.selectbox("Indicador", list(INDICADORES), format_func=lambda k: INDICADORES[k][0], key="cmp_ind")
-    segs = st.sidebar.multiselect("Segmentos", SEGMENTOS, default=SEGMENTOS, key="cmp_seg")
+    # Con "Todos" se puede elegir qué segmentos comparar; si no, manda el filtro global.
+    segs = st.sidebar.multiselect("Segmentos", SEGMENTOS, default=SEGMENTOS, key="cmp_seg") if segmento_sel == "Todos" else [segmento_sel]
     fmin, fmax = d.fecha.min().to_pydatetime(), d.fecha.max().to_pydatetime()
     rango = st.sidebar.slider("Período", fmin, fmax, (fmin, fmax), format="MM/YYYY", key="cmp_rango")
     fecha_corte = st.sidebar.selectbox("Fecha para estadísticos", fechas_panel(d), format_func=lambda x: pd.Timestamp(x).strftime("%m/%Y"), key="cmp_fecha")

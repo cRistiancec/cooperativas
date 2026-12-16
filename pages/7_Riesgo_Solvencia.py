@@ -194,14 +194,9 @@ def main():
                 f"{calidad_solv['ruc_unicos']} RUC únicos, "
                 f"{calidad_solv['fecha_min']:%b %Y} a {calidad_solv['fecha_max']:%b %Y}."
             )
-            if segmento_sel != "Todos":
-                st.info(
-                    f"El filtro global **Segmento: {segmento_sel}** no se aplica en esta "
-                    f"pestaña: `solvencia.parquet` no comparte la codificación de segmento "
-                    f"del resto de la plataforma (agrupa por Segmento 1 / Mutualista / "
-                    f"FINANCOOP, sin Segmento 2/3 — ver cobertura arriba). Esta tabla "
-                    f"siempre muestra el universo completo del boletín FS01."
-                )
+            grupo_fs01 = {"SEGMENTO 1": "Segmento 1", "SEGMENTO 1 MUTUALISTA": "Mutualista"}.get(segmento_sel)
+            if segmento_sel != "Todos" and grupo_fs01 is None:
+                st.info("La SEPS no publica la Solvencia oficial para este segmento.")
             if calidad_solv.get('discrepancias'):
                 st.caption(
                     f"⚠️ {calidad_solv['discrepancias']} registros donde la Solvencia "
@@ -218,6 +213,8 @@ def main():
             )
 
             df_eval = evaluar_solvencia_oficial(df_solv, fecha_solv_sel)
+            if segmento_sel != "Todos":
+                df_eval = df_eval[df_eval["grupo_fuente"] == grupo_fs01]
             if df_eval.empty:
                 st.info("Sin datos para la fecha seleccionada.")
             else:

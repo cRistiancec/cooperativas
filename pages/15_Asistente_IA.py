@@ -21,7 +21,7 @@ from services.asistente_ia import (
     responder_con_claude,
     responder_local,
 )
-from ui import aplicar_tema, render_sidebar
+from ui import aplicar_tema, render_filtro_segmento, render_sidebar
 from utils.data_loader import cargar_indicadores, cargar_metadata
 
 st.set_page_config(
@@ -33,11 +33,11 @@ aplicar_tema()
 
 
 @st.cache_data(ttl=1800)
-def _resumen_alertas_y_score():
+def _resumen_alertas_y_score(segmento: str):
     df_ind, _ = cargar_indicadores()
     fecha_max = df_ind["fecha"].max()
-    alertas = evaluar_alertas(df_ind, fecha_max)
-    score = calcular_score_camel(df_ind, fecha_max)
+    alertas = evaluar_alertas(df_ind, fecha_max, segmento)
+    score = calcular_score_camel(df_ind, fecha_max, segmento)
 
     resumen_alertas = alertas["semaforo"].value_counts().to_dict() if not alertas.empty else {}
     resumen_score = {"promedio": round(float(score["score_total"].mean()), 1)} if not score.empty else {}
@@ -47,11 +47,14 @@ def _resumen_alertas_y_score():
 def main():
     metadata = cargar_metadata()
     render_sidebar(metadata)
+    segmento_sel = render_filtro_segmento()
 
     st.title("🧠 Asistente Inteligente")
     st.markdown("Chat institucional anclado a los datos reales de la plataforma.")
 
-    alertas_df, score_df, resumen_alertas, resumen_score = _resumen_alertas_y_score()
+    alertas_df, score_df, resumen_alertas, resumen_score = _resumen_alertas_y_score(segmento_sel)
+    if segmento_sel != "Todos":
+        st.caption(f"Alertas y score CAMEL calculados solo para **{segmento_sel}**.")
 
     with st.sidebar:
         st.markdown("---")
@@ -97,6 +100,8 @@ def main():
             if modo_ia:
                 try:
                     contexto = construir_contexto_sistema(metadata, resumen_alertas, resumen_score)
+                    if segmento_sel != "Todos":
+                        contexto += f"\nLas alertas y el score CAMEL anteriores corresponden solo a {segmento_sel}."
                     respuesta = responder_con_claude(pregunta, st.session_state["sps_chat_historial"], contexto)
                 except Exception as e:
                     respuesta = (
