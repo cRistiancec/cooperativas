@@ -2,7 +2,7 @@
 
 **Responsable:** Eco. Cristian Coronel Quezada MBA
 **Fecha de ejecución:** 2026-12-15 (hora de Ecuador)
-**Commits:** `35a0f82` (código) · `33dec2d` (datos) · tag `datos-2026-11`
+**Commits:** `35a0f82` (código) · `33dec2d` (datos)
 **Corte anterior → nuevo:** 2026-09-30 → **2026-11-30** (se incorporan octubre y noviembre de 2026)
 
 ## 1. Por qué la actualización fue manual

@@ -7,7 +7,7 @@ ni se alteran resultados numéricos.
 ---
 
 ## [Datos 2026-11] — 2026-12-15 — Corte a noviembre 2026 y fuente robusta del balance
-Expediente completo: `docs/cierre/ACTUALIZACION_2026-11.md` · tag `datos-2026-11`.
+Expediente completo: `docs/cierre/ACTUALIZACION_2026-11.md`.
 
 ### Datos
 - Corte 2026-09-30 → **2026-11-30**: balance, PyG, CAMEL, agregados, Solvencia FS01, entidades y panel de vulnerabilidad.
